@@ -337,7 +337,7 @@ def test_v4_migration_replaces_trigger_and_prunes_completed_deletes(setup_index)
     remote.points.clear()
     migrated = StateStore(store.path)
     with migrated._connection() as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert c.execute("PRAGMA user_version").fetchone()[0] == 6
         trigger = c.execute("SELECT sql FROM sqlite_master WHERE name='memory_index_insert'").fetchone()[0]
         assert "action='upsert'" in trigger
     migrated.cleanup()

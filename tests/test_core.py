@@ -350,14 +350,14 @@ def test_agent_tool_scope_is_per_instance():
     """An Agent restricted to a subset of tools must not resolve tools outside it."""
     only_read = [get_tool("read_file")]
     agent = Agent(llm=LLM.__new__(LLM), tools=only_read)
-    assert set(agent._tool_by_name) == {"read_file"}
+    assert set(agent._tool_by_name) == {"read_file", "memory_search", "memory_update"}
 
     class _TC:
         name = "bash"  # a real, registered tool - but not in this agent's set
         id = "x"
         arguments: ClassVar[dict] = {"command": "echo hi"}
 
-    assert "unknown tool 'bash'" in agent._exec_tool(_TC())
+    assert "未注册" in agent._exec_tool(_TC())
 
 
 def test_exec_tool_distinguishes_bad_args_from_internal_error():

@@ -4,7 +4,8 @@
 
 ### 忆码工坊 · 让项目经验留在下一次编码里
 
-**一个会使用工具、积累项目记忆，并在新任务中检索复用的终端编程 Agent。**
+**一个拥有项目长期记忆的终端编程 Agent。**<br>
+阅读代码、执行任务，记住约定，并在需要时检索复用。
 
 *Code · Remember · Retrieve · Reuse*
 
@@ -12,42 +13,38 @@
 [![Version](https://img.shields.io/badge/version-0.1.0-14B8A6?style=flat-square)](pyproject.toml)
 [![Memory](https://img.shields.io/badge/Memory-SQLite%20%2B%20Qdrant-8B5CF6?style=flat-square)](#memory)
 [![Tests](https://img.shields.io/badge/tests-pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white)](#testing)
-[![License: MIT](https://img.shields.io/badge/License-MIT-22C55E?style=flat-square)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-64748B?style=flat-square)](LICENSE)
 
-[快速开始](#quick-start) · [看一次记忆复用](#try-memory) · [记忆机制](#memory) · [源码地图](#source-map) · [测试与演示](#testing)
+[快速开始](#quick-start) · [体验记忆](#try-memory) · [运行原理](#memory) · [常用命令](#commands) · [源码地图](#source-map) · [测试验证](#testing)
 
 </div>
 
 <p align="center">
   <img src="assets/recallforge-workflow.svg" width="100%" alt="RecallForge 项目记忆流程：执行任务、保存有来源的记忆、混合检索、跨会话复用">
 </p>
-<p align="center"><sub>项目记忆工作流示意 · SQLite 保存事实，Qdrant 帮助检索，Agent 在当前任务中使用参考。</sub></p>
-
-- **把约定留下。** 环境管理方式、测试命令、项目规范，不必每次新建对话都从头说明。
-- **把经验用起来。** 关键词与向量检索找到相关记忆，经过校验后加入当前模型请求。
-- **把过程看清。** 记忆有来源、有作用域、有状态；提取、替代、索引和实际注入都能查看。
+<p align="center"><sub>模型选择工具 · SQLite 管理事实 · Qdrant 提供向量检索 · 程序校验每一次提交</sub></p>
 
 ---
 
-## 能帮你做什么
+## 不止完成一次任务，也留下可复用的经验
 
-| 能力 | 你可以交给它的任务 | 背后的实现 |
+| 🛠️ 编码协作 | 🧠 项目记忆 | 🔎 检索复用 |
 | :--- | :--- | :--- |
-| 🛠️ 代码协作 | 阅读项目、定位问题、修改文件、执行验证 | 模型工具循环、文件与 Shell 工具 |
-| 🧠 项目记忆 | 记住开发约定，纠正过时事实，跨会话复用 | 证据提取、状态维护、SQLite 持久化 |
-| 🔎 资料检索 | 查文档、核对外部信息、返回来源链接 | Tavily 优先、SerpAPI 回退、网页抓取 |
-| 🧩 任务扩展 | 拆分任务、调用子 Agent、连接外部工具 | 待办、子 Agent、MCP、hooks |
-| 🛡️ 执行控制 | 先计划后修改、确认工具权限、撤销文件修改 | 计划模式、权限控制、检查点 |
+| 阅读与编辑文件、运行命令、验证修改 | 新增、补充、更正、撤销与跨轮澄清 | 关键词 + 向量候选、RRF 融合、Top-K |
+| 待办管理、子 Agent、MCP 与 hooks | 证据、主体、作用域与修订号校验 | 回查有效状态、预算限制、故障降级 |
+| 计划模式、工具权限、文件检查点 | 会话恢复、事务提交、幂等与重试 | Tavily / SerpAPI 搜索与网页读取 |
 
-工具由模型根据任务选择。你描述目标即可，不需要手写工具调用。
+**你描述目标，模型选择工具。** 记忆查询通过 `memory_search`，维护通过 `memory_update`；不需要手写函数调用，也不依赖某个固定口令。
+
+> **当前版本**：记忆功能已形成写入、维护、索引、召回与恢复的基本闭环。当前以验证和使用为主；工程测试结果与真实模型效果分别说明。
 
 <a id="quick-start"></a>
 
-## ⚡ 五分钟开始
+## ⚡ 快速开始
 
-### 1 · 创建环境并安装
+### 01 · 安装
 
-在项目根目录执行，已有可用 Python 环境也可以直接安装：
+在项目根目录执行：
 
 ```powershell
 conda create -n recallforge python=3.11 -y
@@ -55,39 +52,46 @@ conda activate recallforge
 python -m pip install -e ".[dev]"
 ```
 
-需要 **Python 3.10+**。Windows 建议安装 **Git for Windows**，Shell 工具会优先使用 Git Bash。项目从本地源码安装，不要求已发布到 PyPI。
+需要 **Python 3.10+**。已有虚拟环境可以直接安装；环境名称不必与项目同名。Windows 建议安装 **Git for Windows**，供 Shell 工具使用 Git Bash。
 
-### 2 · 填写服务配置
+### 02 · 配置服务
 
-全新配置时复制模板；已有 `.env` 直接编辑，避免覆盖密钥：
+首次配置时复制模板；已有 `.env` 请直接编辑：
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
 ```dotenv
-# 聊天模型：需支持流式输出与工具调用
+# 聊天与记忆提取：模型需支持工具调用和结构化 JSON 输出
 RECALLFORGE_API_KEY=你的聊天服务密钥
 RECALLFORGE_BASE_URL=你的OpenAI兼容服务地址
-RECALLFORGE_MODEL=你的聊天模型名称
+RECALLFORGE_MODEL=你的模型名称
+RECALLFORGE_MEMORY_TIMEOUT=60
 
-# 独立的 OpenAI 兼容文本嵌入服务
-EMBED_MODEL_NAME=你的文本嵌入模型名称
+# 向量化：独立的 OpenAI 兼容 Embedding 配置
+EMBED_MODEL_NAME=你的嵌入模型名称
 EMBED_API_KEY=你的Embedding服务密钥
 EMBED_BASE_URL=你的OpenAI兼容Embedding服务地址
 
-# 已启动的本地或远程 Qdrant
+# 使用已启动的本地或远程 Qdrant
 QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=
 QDRANT_COLLECTION=recallforge_memory
 ```
 
-**先体验聊天**只需聊天模型配置；**跑通向量记忆**还需 Embedding 与已启动的 Qdrant。记忆功能始终开启，向量服务不可用时会报告状态，并在适用时使用本地关键词召回。
+| 使用方式 | 需要配置 |
+| :--- | :--- |
+| 编码助手 + 本地记忆存储与关键词查询 | 聊天模型 API |
+| 完整的混合记忆检索 | 再配置 Embedding 与已启动的 Qdrant |
+| 联网搜索 | 再配置 `TAVILY_API_KEY` 或 `SERPAPI_API_KEY` |
+
+记忆服务始终接入 Agent。缺少向量服务时，本地记忆仍可保存，检索可使用关键词降级；这不代表模型提取或本地存储故障也能自动成功。
 
 <details>
-<summary><strong>更多配置：Ollama、搜索服务与模型参数</strong></summary>
+<summary><strong>展开：Ollama、模型参数与配置加载</strong></summary>
 
-本地 Ollama 示例，模型名称替换为已部署且支持工具调用的模型：
+本地 Ollama 使用已部署且支持工具调用、结构化输出的模型：
 
 ```dotenv
 RECALLFORGE_API_KEY=ollama
@@ -95,48 +99,41 @@ RECALLFORGE_BASE_URL=http://localhost:11434/v1
 RECALLFORGE_MODEL=你的本地模型名称
 ```
 
-也支持 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `DEEPSEEK_API_KEY` 等服务商变量。需要 LiteLLM 时，安装 `python -m pip install -e ".[litellm]"`，再设置 `RECALLFORGE_PROVIDER=litellm`。
+也支持 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`DEEPSEEK_API_KEY` 等配置。需要 LiteLLM 时，安装 `python -m pip install -e ".[litellm]"`，设置 `RECALLFORGE_PROVIDER=litellm`。
 
-联网搜索至少配置一个密钥：
-
-```dotenv
-TAVILY_API_KEY=你的Tavily密钥
-SERPAPI_API_KEY=你的SerpAPI密钥
-```
-
-默认先尝试 Tavily，失败或没有结果时再尝试 SerpAPI，不是两家结果合并。搜索返回标题、链接与摘要，网页抓取工具可进一步读取页面。
-
-| 变量 | 默认值 | 说明 |
+| 配置项 | 默认值 | 说明 |
 | :--- | :--- | :--- |
-| `RECALLFORGE_MAX_TOKENS` | `4096` | 单次请求输出 token 上限 |
-| `RECALLFORGE_MAX_CONTEXT` | `128000` | 上下文预算，按实际模型能力设置 |
+| `RECALLFORGE_MAX_TOKENS` | `4096` | 聊天输出 token 上限 |
+| `RECALLFORGE_MAX_CONTEXT` | `128000` | 上下文预算，按实际模型窗口设置 |
 | `RECALLFORGE_TEMPERATURE` | `0` | 聊天采样温度 |
-| `RECALLFORGE_MEMORY_TIMEOUT` | `15` | 单次记忆提取请求超时秒数 |
+| `RECALLFORGE_MEMORY_TIMEOUT` | `60` | 单次记忆提取请求超时秒数，允许 1–120 |
 | `QDRANT_COLLECTION` | `recallforge_memory` | 集合前缀，实际名称附加嵌入版本与维度 |
 
-Embedding 统一使用 OpenAI 兼容协议，不需要 `embed_type`；它的密钥与聊天模型独立。程序不会自动启动 Qdrant 服务。
+记忆提取使用聊天模型的连接配置，但发起独立的结构化请求；Embedding 配置独立，不需要 `embed_type`。一次维护可能包含提取、复核与有限重试，因此请求超时并非整轮总耗时上限。
 
-`.env` 从启动目录向父目录查找，不覆盖已有进程环境变量。进入其他项目后，可以使用该项目的 `.env`，也可以预先设置环境变量。
+`.env` 从启动目录向父目录查找，不覆盖已有进程环境变量。进入其他项目后，使用该项目可发现的 `.env` 或预先设置的环境变量。程序不会自动启动 Qdrant。
+
+联网搜索默认先尝试 Tavily，失败或没有结果时回退 SerpAPI；搜索摘要与网页抓取是不同工具。
 
 </details>
 
-### 3 · 给它第一个任务
+### 03 · 开始一个任务
 
 ```powershell
 python -m recallforge
-# 安装后也可以直接使用 recallforge
+# 安装后也可以使用 recallforge
 ```
 
 ```text
-You > 请先阅读 pyproject.toml，说明项目依赖和测试方式，不要修改文件。
-You > 请检查 src 下的错误处理，先提出方案，等我确认后再修改。
-You > 请查找 Python asyncio 官方文档，结合来源解释 TaskGroup 的用法。
+You > 请阅读 pyproject.toml，说明依赖和测试方式，不要修改文件。
+You > 请检查这个项目的错误处理，先提出修改方案。
+You > 查找 Python asyncio 官方文档，结合来源解释 TaskGroup 的用法。
 ```
 
-进入其他项目目录后同样可以运行 `recallforge`。工具以启动目录为工作起点；需要读取其他位置的文件时，请给出明确路径。
+也可以进入另一个项目目录后运行 `recallforge`。工具以启动目录为工作起点，其他位置的文件请提供明确路径。
 
 <details>
-<summary><strong>单次任务、会话恢复与权限</strong></summary>
+<summary><strong>展开：单次任务、恢复会话与权限</strong></summary>
 
 ```powershell
 recallforge -p "阅读 pyproject.toml 并说明依赖用途"
@@ -144,121 +141,157 @@ recallforge --list-sessions
 recallforge -r 实际会话ID
 ```
 
-直接启动创建新会话，`-r` 显式恢复旧快照。跨会话的项目记忆不依赖恢复旧对话。
+直接启动创建新会话，`-r` 恢复已有工作快照；跨会话查询项目长期记忆不要求恢复旧聊天。
 
-单次模式不提供交互式授权，未授权的工具会被拒绝；`--yes` 跳过工具确认。计划模式和权限控制提供操作约束，不构成操作系统级沙箱。
+`memory_search` 属于只读工具；`memory_update` 遵循写入权限。单次模式没有交互式授权，未授权的写入会被拒绝；`--yes` 跳过工具确认。计划模式仍禁止写入。权限和内部文件访问保护不构成操作系统级沙箱。
 
 </details>
 
 <a id="try-memory"></a>
 
-## 🧠 看一次跨会话记忆
+## 🧠 体验一次完整的记忆生命周期
 
-**第一次：把项目约定交给它。**
+以下是**输入示例，不是固定模型输出**。以工具提交状态和记忆记录为准。
+
+| 阶段 | 输入示例 | 观察重点 |
+| :--- | :--- | :--- |
+| **新增** | 请记住：我的业余爱好是摄影。 | `memory_update` 返回实际提交结果 |
+| **补充** | 再补充一个爱好：骑行，摄影仍然保留。 | 两个独立取值可以共存 |
+| **更正** | 把骑行更正为游泳，摄影保留。 | 仅更正目标取值，保留其他有效记忆 |
+| **撤销** | 撤销游泳这条爱好，摄影仍然保留。 | 目标记忆失效，不影响摄影 |
+| **重启召回** | `quit` 后重新启动，问“我的业余爱好是什么？” | 模型调用 `memory_search` 核对有效记录 |
+
+有歧义时，服务返回 `needs_clarification`，**整批修改暂不生效**。回答澄清问题后，模型携带对应 `pending_id` 继续处理；取消待确认请求不会删除已存在的记忆。
 
 ```text
-You > 记住：本项目统一使用 venv 管理 Python 虚拟环境。
 You > /memory list
-You > /memory index-status
-You > quit
-```
-
-检查记忆是否生效、来源是否正确。如果是候选，审核后用 `/memory confirm ID` 确认。
-
-**第二次：重新启动，直接给任务。**
-
-```text
-You > 请为这个项目编写创建 Python 虚拟环境并安装依赖的脚本。
+You > /memory pending
+You > /memory history
 You > /memory recall-status
 ```
 
-Agent 会尝试检索相关约定，结合当前项目文件执行任务。`recall-status` 展示命中、实际注入、预算跳过和降级原因；不要只凭模型回复判断记忆是否生效。
+项目约定也可以同样维护，例如“本项目使用 conda，环境名为 corecoder”。记忆表示用户约定，源码表示当前实现；两者冲突时应说明差异，而不是用文件内容默默覆盖约定。
 
-**约定变了：明确更正，让旧事实退出。**
-
-```text
-You > 记住：以后本项目统一使用 uv 管理 Python 环境，原来的 venv 约定作废。
-You > /memory history
-```
-
-通过校验的更正会维护替代关系；不确定或冲突内容保留为候选，不直接覆盖有效约定。以上为操作流程示例，实际输出取决于模型与服务状态。
+> **跨会话保存 ≠ 每轮自动检索。** 主模型按语义决定是否查询；系统只提供本地记忆的存在性状态，不在每次请求前强制调用远程服务。`recall-status` 为 `not_requested` 表示尚未查询，不表示记忆库为空。
 
 <a id="memory"></a>
 
 ## 记忆是怎样运转的
 
-### 写入：从交互中留下可复用的事实
+### 一条工具链，两种存储职责
 
-```text
-用户 / 工具消息 → 保存交互与快照 → 增量提取 → 证据与冲突校验
-                                                ↓
-                               SQLite 记忆 + 审计 + 提取进度
-                                                ↓
-                                  索引任务 → Embedding → Qdrant
+```mermaid
+flowchart LR
+    U[用户任务] --> A[主 Agent]
+    A --> W["memory_update<br/>提取 · 复核 · 事务"]
+    W --> S[(SQLite)]
+    S --> I["持久化任务<br/>Embedding / 索引同步"]
+    I --> Q[(Qdrant)]
+    A --> R["memory_search<br/>混合召回 · Top-K"]
+    S -->|关键词 / 有效性回查| R
+    Q -->|向量候选| R
+    R -->|工具结果| A
 ```
 
-“记住”“以后统一使用”等明确表达尝试即时提取；普通交互通常累计四轮处理一批，正常退出或重置时补处理一个有界批次。模型提出 `ADD / REPLACE / INVALIDATE / NOOP` 建议，代码负责验证证据和状态，再事务提交。
+**SQLite 是事实依据，Qdrant 是可重建的检索索引。** 记忆正文、状态、来源和审计保存在 SQLite；Qdrant 保存向量与定位元数据，不保存正文 `text`。生成向量仍需向 Embedding 服务发送文本。
 
-| 分层 | 保存什么 | 解决什么问题 |
-| :--- | :--- | :--- |
-| `MessageRecord` | 消息、轮次、序号、来源与截断状态 | 追踪实际交互和提取证据 |
-| `SessionState` | 工作上下文、待办、计划模式和轮次状态 | 恢复可以继续执行的会话 |
-| `Memory` | 正文、类别、范围、事实键、证据与状态 | 跨会话复用项目知识 |
-| 索引管理记录 | 索引目标、代次、上传和删除任务 | 跟踪远程同步与失败恢复 |
+### 写入：模型提出建议，程序决定能否提交
 
-### 读取：把相关记忆交给当前任务
+`memory_update` 由程序绑定本轮已保存的用户消息，模型不能任意指定其他项目、会话或伪造来源正文。提取与复核采用独立提示词，不影响主 Agent 的普通工具权限。
 
-```text
-当前任务 → 关键词候选 + 向量候选 → 回查 SQLite → 去重与 RRF 排序
-                                                        ↓
-                                   Top-K → 预算检查 → 临时参考块 → 模型
-```
+| 维护结果 | 含义 |
+| :--- | :--- |
+| `ADD` | 保存新的独立事实或可共存取值 |
+| `REPLACE` | 用明确的新值替代旧值 |
+| `INVALIDATE` | 撤销指定事实 |
+| `NOOP` | 信息已存在，不重复保存 |
+| `DISCARD` | 丢弃不应保存的内容，例如纯询问 |
+| `CLARIFY` | 主体、取值关系或范围不明确，等待确认 |
 
-SQLite 保存记忆正文和有效状态，Qdrant 只保存向量与定位元数据。远程命中必须回查本地状态；当前写入接口不向 Qdrant 保存正文 `text`，但生成向量仍需将文本发送给 Embedding 服务。
+主体 `subject`、属性 `attribute` 和取值数量 `cardinality` 将“谁的信息”“什么属性”“是否可共存”分开。模型比较语义上的相同与不同，程序不维护针对“摄影”“吃鱼”等个别话题的关键词词典。
 
-默认最多召回 **5 条**，参考块最多约 **1500 个估算 token**，同时受剩余上下文预算限制。发送前再次校验，允许没有适用结果。参考块不进入 `self.messages`，避免把召回内容重复提取成新记忆。
+记忆变化、审计、提取标记与待确认状态通过事务关联。重复调用返回历史回执；历史回执不保证旧值当前仍有效，当前事实应重新查询。并发修订冲突会拒绝提交，不覆盖较新的变化。
 
 <details>
-<summary><strong>类型、作用域、可靠性与实现边界</strong></summary>
+<summary><strong>展开：自动整理、澄清与重试边界</strong></summary>
 
-- **类型**：`semantic`（事实与约定）、`episodic`（事件与经验）、`procedural`（操作方法）。
-- **范围**：`project`、`path`、`session`，按当前项目、明确路径及会话判断适用性。
-- **状态**：`candidate`、`active`、`superseded`、`invalid`；仅有效且适用的记忆参与召回。
-- **证据**：来源选自正常用户和工具消息；模型自己的最终回复不直接作为事实证据。明确完整的短用户约定满足条件时可以自动生效，其他内容可留待审核。
-- **同步**：索引任务持久化，支持失败退避与旧向量删除。当前在对话结束、管理操作等节点执行有限批次，并非常驻后台线程。
-- **降级**：向量服务故障时保留本地事实，使用可用的关键词结果；失效的远程命中经 SQLite 回查后排除。
-- **预算**：提取、关键词扫描、候选集合均有上限；大规模记忆库可能出现部分召回，目前没有独立重排模型。
-- **使用边界**：当前用户要求和工具权限优先；记忆不能代替当前文件检查，也不保证模型每次正确遵循。
+- **实时维护**：主模型选择 `memory_update`，没有固定自然语言关键词触发器。
+- **自动整理**：主 Agent 的正常回合结束后检查进度；通常累计四轮满足触发条件，一次最多处理一条用户来源及其后续消息。退出、重置或恢复等节点可补处理有界批次，不保证一次清空所有积压。
+- **待确认请求**：有未解决请求时暂缓自动提取，避免把“同一件事”等短回复当成孤立事实；索引同步仍可进行。
+- **确认恢复**：请求属于原会话，恢复该会话后可以继续；新会话不会自动接管旧请求。请求有效期 7 天，每会话最多 8 个有效待确认请求，每个请求最多保留 8 个来源引用。
+- **权限边界**：被拒绝的记忆写入会登记处理标记，自动整理不会绕过本次拒绝。子 Agent 只接入记忆搜索工具，不自动提取或写入。
+- **失败恢复**：记录失败阶段和退避时间，下一次允许时再处理；`deferred` 且 `attempted=false` 表示没有再次尝试，不表示服务又失败了一次。
+- **索引同步**：持久化上传、删除及代次信息，在有限批次中重试；不是独立常驻后台线程。
 
 </details>
 
-## 常用命令，按场景查
+### 查询：按需搜索，返回经过校验的参考
 
-| 场景 | 命令 |
+`memory_search` 复用关键词与向量两路候选，去重后通过 **RRF 排名融合**选择 **Top-K**，并回查 SQLite 的有效状态、作用域和版本。默认 `top_k=5`，允许 1–20；返回内容受约 **1500 个估算 token** 的预算约束，可以返回空结果。
+
+查询结果以 **tool 消息**进入工作上下文，不再每轮自动追加重复参考块。它与普通工具结果一样受会话压缩和存储预算管理；记忆工具的结果会从后续自动提取来源中排除，避免反复保存自身输出。
+
+| 层次 | 负责什么 | 主要代码 |
+| :--- | :--- | :--- |
+| 交互记录 | 真实消息、轮次、顺序与证据状态 | [`messages.py`](recallforge/messages.py) |
+| 会话快照 | 恢复工作上下文、待办与计划状态 | [`session.py`](recallforge/session.py) |
+| 长期记忆 | 类别、主体、范围、有效状态与来源 | [`memory/models.py`](recallforge/memory/models.py) |
+| 检索索引 | 向量同步、候选召回与失败恢复 | [`memory/indexing.py`](recallforge/memory/indexing.py) · [`memory/retrieval.py`](recallforge/memory/retrieval.py) |
+
+记忆分为 `semantic`、`episodic`、`procedural` 三类，支持 `project`、`path`、`session` 三种作用域。只有有效且适用的记忆参与召回；`speaker` 表示当前本地项目的操作者，不等同于其姓名，也不是跨项目的全局身份。
+
+<a id="commands"></a>
+
+## ⌨️ 常用命令
+
+| 想做什么 | 命令 |
 | :--- | :--- |
-| 控制执行 | `/help` · `/plan` · `/diff` · `/undo` |
-| 管理上下文 | `/tokens` · `/compact` · `/reset` |
-| 保存与恢复 | `/save` · `/sessions` · `/pin` · `/unpin` |
-| 查看记忆 | `/memory list` · `/memory show ID` · `/memory history` |
-| 审核与撤销 | `/memory confirm ID` · `/memory reject ID` · `/memory invalidate ID` |
-| 排查提取 | `/memory status` · `/memory retry` |
-| 查看检索效果 | `/memory recall-status` |
-| 维护向量索引 | `/memory index-status` · `/memory index-sync` · `/memory reindex` |
-| 数据与扩展 | `/storage` · `/storage clean` · `/mcp` |
+| 查看与控制执行 | `/help` · `/plan` · `/diff` · `/undo` |
+| 管理上下文与会话 | `/tokens` · `/compact` · `/reset` · `/save` · `/sessions` |
+| 查看记忆与证据 | `/memory list` · `/memory show ID` · `/memory history` |
+| 查看待确认请求 | `/memory pending` |
+| 手动审核或撤销 | `/memory confirm ID` · `/memory reject ID` · `/memory invalidate ID` |
+| 查看提取进度、重试 | `/memory status` · `/memory retry` |
+| 查看最近召回 | `/memory recall-status` |
+| 查看或清空诊断 | `/memory diagnostics` · `/memory diagnostics 10` · `/memory diagnostics clear` |
+| 查看与维护索引 | `/memory index-status` · `/memory index-sync` · `/memory reindex` |
+| 查看存储与扩展 | `/storage` · `/storage clean` · `/mcp` |
 | 正常退出 | `quit` |
 
-`/reset` 新建会话，不清空项目长期记忆。`index-sync` 遵守退避时间，一次执行不保证处理全部积压；`/memory list` 返回有限记录，特定记忆使用 `show ID` 查看。
+`/reset` 创建新会话，不清空项目长期记忆。`index-sync` 遵守退避时间，不保证一次完成全部积压；`list` 返回有限记录，已知 ID 可用 `show` 查看。
 
 <details>
-<summary><strong>数据存在哪里？怎样控制磁盘占用？</strong></summary>
+<summary><strong>展开：遇到问题先看哪里？</strong></summary>
 
-默认目录为 `<项目根目录>/.recallforge-data/`，会话、消息、记忆、证据、审计与索引管理表位于 `state.sqlite3`；同目录还可能包含输入历史、检查点、同步锁和运行配置。
+| 现象 | 先检查 | 如何理解 |
+| :--- | :--- | :--- |
+| 保存后未能召回 | `list`、`show`、`recall-status` | 区分未保存、未调用搜索和没有相关结果 |
+| 返回待确认 | `pending` | 继续回答问题或取消请求，不能宣称已保存 |
+| 保存请求失败 | `status`、`diagnostics` | `model_api`、`local_storage`、`validation` 对应不同阶段 |
+| 提示等待重试 | 返回的 `retry_after_seconds` | 不要立即反复调用；需要时用 `retry` 手动处理 |
+| 本地保存但索引未同步 | `index-status`、`index-sync` | SQLite 提交成功不因远程同步失败而撤销 |
+| 一轮等待较久 | `diagnostics` | 区分模型提取、复核、索引和主回答耗时 |
+
+诊断记录阶段、计数和耗时，不记录原始对话、服务地址或密钥；阶段耗时有嵌套，不能简单相加。模型回复不能代替工具提交结果，也不能凭一次模型 API 失败判断 Qdrant 宕机。
+
+</details>
+
+<details>
+<summary><strong>展开：存储位置与磁盘预算</strong></summary>
+
+默认使用 `<项目根目录>/.recallforge-data/`：
+
+- `state.sqlite3`：消息、快照、记忆、审计、待确认请求与索引管理记录。
+- `state.diagnostics.sqlite3`：独立诊断记录，最多 32 条，诊断数据库主文件上限约 384 KiB。
+- 同目录还可能包含输入历史、权限记录、检查点和同步锁。
+
+可以显式指定目录：
 
 ```dotenv
 RECALLFORGE_DATA_DIR=E:/RecallForgeData/my-project
 ```
 
-显式更改目录不会自动搬迁已有数据。项目根目录取启动位置向上最近的 `.git` 所在目录，非 Git 项目使用启动目录；项目 ID 根据根目录路径生成，移动项目会改变身份。
+更改目录不会自动迁移已有数据。项目根目录取启动位置向上最近的 `.git` 所在目录，非 Git 项目使用启动目录；项目身份基于根目录路径，移动项目会改变身份。
 
 | 容量策略 | 默认值 | 配置项 |
 | :--- | :--- | :--- |
@@ -268,9 +301,9 @@ RECALLFORGE_DATA_DIR=E:/RecallForgeData/my-project
 | 总预算 | 200 MiB | `RECALLFORGE_TOTAL_BYTES` |
 | 历史保留 | 14 天 | `RECALLFORGE_HISTORY_DAYS` |
 
-这些是应用存储预算，不是整个目录的物理大小硬限制。容量参数以字节填写，历史保留以天填写。
+这些是应用管理预算，不是整个目录的物理大小硬限制，也不包含 Qdrant 服务自身的数据空间。容量以字节填写，历史保留以天填写。
 
-上下文压缩管理模型请求大小，存储策略管理持久化大小。恢复会话加载已保存的工作快照，可能包含摘要或截断标记；不会展开全部原始历史，也不会重放执行结果未知的工具。
+恢复会话加载已保存的工作快照，可能包含摘要或截断标记；不会展开全部原始历史，也不会自动重放执行结果未知的工具。
 
 </details>
 
@@ -280,46 +313,64 @@ RECALLFORGE_DATA_DIR=E:/RecallForgeData/my-project
 
 ```text
 recallforge/
-├── cli.py / __main__.py       命令行入口
-├── agent.py                  模型、工具与记忆调度
-├── llm.py / context.py        模型接口、用量与上下文压缩
-├── messages.py / session.py   消息记录与恢复快照
-├── storage.py / retention.py  项目身份、数据目录与容量策略
+├── cli.py / __main__.py       命令行入口与交互
+├── agent.py / prompt.py      主 Agent 循环与工具使用规则
+├── llm.py / context.py       模型接口、用量与上下文压缩
+├── messages.py / session.py  消息记录与恢复快照
+├── storage.py / retention.py 项目身份、数据目录与容量策略
 ├── state_store.py            SQLite 事务、事实维护与审计
 ├── memory/
-│   ├── models.py             记忆与来源数据模型
-│   ├── extraction.py         提取、证据与冲突校验
-│   ├── service.py            提取调度、召回注入、管理命令
+│   ├── service.py            记忆工具服务与自动整理调度
+│   ├── models.py             记忆与证据模型
+│   ├── extraction.py         提取、复核与计划校验
+│   ├── prompts.py            内部结构化提取与审核提示词
+│   ├── pending_store.py      跨轮澄清、容量与过期管理
 │   ├── embeddings.py         OpenAI 兼容文本嵌入
 │   ├── vector_store.py       Qdrant 接口
 │   ├── index_store.py        索引任务与同步状态
 │   ├── indexing.py           上传、删除与失败重试
-│   └── retrieval.py          混合检索与 Top-K
-├── tools/                    文件、Shell、搜索、待办、子 Agent
-└── mcp.py / mcp_http.py       外部 MCP 服务接入
-examples/                     可运行示例
+│   ├── retrieval.py          混合检索与 Top-K
+│   ├── commands.py           /memory 管理命令
+│   ├── diagnostics.py        有界运行诊断
+│   └── access.py / errors.py / result.py
+│                             工具访问边界、错误与结果协议
+├── tools/memory.py           memory_search / memory_update
+├── tools/                   文件、Shell、搜索、待办与子 Agent
+└── mcp.py / mcp_http.py      MCP 服务接入
+examples/                    可运行示例
 tests/                       自动化与可选真实服务测试
+evaluation/                  独立记忆问答评估
 ```
 
-从 [`Agent.chat()`](recallforge/agent.py) 开始，顺着两条路径阅读：
+从 [`Agent.chat()`](recallforge/agent.py) 出发，沿两条主线阅读：
 
-- **留下记忆**：`MemoryService.process()` → `extract()` → `commit_extraction()` → `IndexSynchronizer.sync()`。
-- **使用记忆**：`MemoryRetriever.recall()` → `context_message()` → `Agent._full_messages()` → `LLM.chat()`。
+- **保存**：`MemoryUpdateTool.execute()` → `MemoryService.update()` → `process()` → `extract()` → `StateStore.commit_extraction()`；索引随后由 `IndexSynchronizer.sync()` 有界同步。
+- **查询**：`MemorySearchTool.execute()` → `MemoryService.search()` → `MemoryRetriever.recall()` → `_prepare_recall()` → 工具结果 → 主模型回答。
 
 <a id="testing"></a>
 
-## 🧪 测试与演示
+## 🧪 测试与验证
 
-**自动化测试**
+**2026-12-06 本地完整测试：622 passed · 5 skipped · 13 subtests passed。** 这是本地运行快照，不代表实时 CI 状态。
 
 ```powershell
-python -m pytest tests/ -q
+python -B -m pytest tests/ -q
 ```
 
-普通测试使用模型与服务替身、隔离存储及本地协议测试服务器，覆盖工具循环、会话恢复、记忆维护、索引失败恢复、混合召回和注入预算。真实模型用例按条件开启，默认跳过；可选依赖也可能影响用例是否运行。
+普通测试使用模拟模型、隔离数据库及本地协议服务器。5 个跳过项为需显式开启的真实服务测试；测试结果证明程序行为，不代表真实模型的语义准确率或检索评测成绩。
+
+| 验证重点 | 对应测试 |
+| :--- | :--- |
+| 提取协议、证据与事务 | [`test_memory_extraction.py`](tests/test_memory_extraction.py) |
+| 工具调用、权限与重启召回 | [`test_memory_restart_fix.py`](tests/test_memory_restart_fix.py) · [`test_memory_tools.py`](tests/test_memory_tools.py) |
+| 澄清、取消、过期与并发回滚 | [`test_memory_pending.py`](tests/test_memory_pending.py) |
+| 索引恢复、混合召回与预算 | [`test_memory_indexing.py`](tests/test_memory_indexing.py) · [`test_memory_retrieval.py`](tests/test_memory_retrieval.py) · [`test_memory_injection.py`](tests/test_memory_injection.py) |
+| 诊断脱敏、隔离与容量 | [`test_memory_diagnostics.py`](tests/test_memory_diagnostics.py) |
 
 <details>
-<summary><strong>脚本化演示：工具循环、子 Agent、计划与 hooks</strong></summary>
+<summary><strong>展开：演示与真实服务验证</strong></summary>
+
+**脚本化编码演示**
 
 ```powershell
 python -m recallforge --demo
@@ -327,57 +378,60 @@ python -m examples.multi_agent_demo
 python -m examples.plan_hooks_demo
 ```
 
-演示使用脚本化模型响应，会创建临时工作文件；它们仍沿用正常记忆流程，从已有有效记忆且配置服务的项目运行时，可能调用真实 Embedding/Qdrant。建议在独立实验目录中执行。
+演示使用固定模型响应并创建临时工作文件。自动索引仍可能读取运行环境中的配置；建议使用独立实验目录。
 
-</details>
-
-<details>
-<summary><strong>真实 Embedding 与 Qdrant 接口验证</strong></summary>
-
-填写服务配置后执行：
+**真实 Embedding / Qdrant 接口**
 
 ```powershell
 python -m examples.memory_demo
 ```
 
-示例发送合成文本，使用独立项目 ID 验证向量写入、搜索和删除，并尝试清理本次向量点，保留集合。完整的自动调度与注入链路可以按照上面的[跨会话示例](#try-memory)观察。
+使用合成文本和独立项目 ID 验证向量写入、搜索、删除，并尝试清理本次向量点，保留集合。需事先配置服务，不等同于完整交互生命周期验证。
 
-</details>
-
-<details>
-<summary><strong>本地 Ollama 的记忆提取验收</strong></summary>
-
-先部署模型，再显式开启：
+**本地 Ollama 记忆维护验收**
 
 ```powershell
 $env:RECALLFORGE_MEMORY_LIVE="1"
 $env:RECALLFORGE_MEMORY_LIVE_MODEL="你的本地模型名称"
-python -m pytest tests/test_memory_live.py -q
+python -B -m pytest tests/test_memory_live.py -q
 Remove-Item Env:RECALLFORGE_MEMORY_LIVE
 ```
 
-该测试连接 `http://127.0.0.1:11434/v1`，验证真实模型的提取与维护；不替代 Embedding/Qdrant 接口验证。
+连接 `http://127.0.0.1:11434/v1`，使用合成输入与临时数据库；测试模型的实际提取和维护行为，不替代向量服务验证。
 
 </details>
 
-## 后续方向
+<details>
+<summary><strong>展开：独立评估</strong></summary>
 
-- [ ] 可重复的记忆评测集：召回质量、事实更正与任务完成效果。
-- [ ] 后台索引调度：缩短同步对交互等待时间的影响。
-- [ ] 记忆审查界面：更直观地查看证据、冲突和失效关系。
+[`evaluation/`](evaluation/README.md) 提供 LongMemEval 清洗版 S 数据子集、历史回放、对照组与评分脚本。它评估跨会话记忆问答，与 `tests/` 的工程回归测试分开。评估适配器直接调用记忆子系统，不等同于验证主模型能否选对记忆工具。
 
-当前以单机项目开发为主，尚未实现多用户权限系统和图数据库。测试覆盖工程行为，模型效果仍需单独评测。
+评估结果应注明模型、数据子集、代码版本和运行配置；当前 README 不声明相对原项目的效果提升，也不将单元测试通过率当作记忆准确率。数据准备和运行方式见该目录说明。
+
+</details>
+
+## 当前边界
+
+- 面向单机、单操作者的项目协作，不是多用户身份与权限平台。
+- 工具选择、事实提取及同义判断仍依赖模型，可能遗漏查询或需要澄清。
+- 同步与重试按有限批次执行；远程服务延迟会影响交互，尚未改为独立后台调度。
+- 候选检索与上下文均有预算上限，没有独立重排模型或图数据库链路。
+- 记忆不能改变系统规则、计划模式或权限，也不能代替检查当前代码。
 
 ---
 
 ## 致谢与许可
 
-本项目基于 [CoreCoder](https://github.com/he-yufeng/CoreCoder) 二次开发，沿用基础 Agent 循环、模型与工具接口、权限、子 Agent 和 MCP 等能力；扩展重点是 **SQLite 会话治理、证据化长期记忆、Qdrant 同步、混合召回与预算注入，以及联网搜索**。
+本项目基于 [CoreCoder](https://github.com/he-yufeng/CoreCoder) 二次开发，沿用基础 Agent 循环、模型与工具接口、权限、子 Agent 和 MCP 等能力。
+
+二次开发重点是 **SQLite 会话治理、工具驱动的长期记忆、证据与生命周期维护、Qdrant 索引同步、混合检索、故障诊断与回归测试**，并扩展联网搜索能力。
 
 采用 [MIT License](LICENSE)，保留上游版权声明。
 
 <div align="center">
 
 <sub>RecallForge · 把这一次的项目经验，带进下一次任务。</sub>
+
+[返回顶部 ↑](#recallforge)
 
 </div>

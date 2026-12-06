@@ -23,7 +23,8 @@ def test_real_memory_maintenance(tmp_path, monkeypatch, text, expected):
     monkeypatch.setenv("RECALLFORGE_MEMORY_TIMEOUT", "60")
     store = StateStore(tmp_path / "live.sqlite3")
     old = Memory("live", "semantic", "项目使用 conda 管理 Python 环境", status="active",
-                 topic="环境", key="python.environment_manager")
+                 topic="环境", subject="project", attribute="environment_manager",
+                 key='["project","environment_manager"]')
     store.save_memory(old)
     state = SessionState("s", "live", "test")
     message = {"role": "user", "content": text}

@@ -1,78 +1,16 @@
-"""用户更正、失败补处理与真实注入回归；不访问远程服务。"""
+"""真实 Agent 工具循环与跨会话恢复回归，不访问远程服务。"""
+import copy
 import json
+
+import pytest
+
 from recallforge.agent import Agent
-from recallforge.llm import LLMResponse
-from recallforge.messages import MessageRecord
-from recallforge.session import SessionState
-from recallforge.state_store import StateStore
+from recallforge.demo import ScriptedLLM
+from recallforge.llm import LLMResponse, ToolCall
 from recallforge.memory.service import MemoryService
-
-class Model:
-    model = "fake"
-    extra = {"max_tokens": 128}
-    def __init__(self):
-        self.requests = []
-    def extract_memory(self, messages):
-        data = json.loads(messages[1]["content"])
-        if "records" in data:
-            items = []
-            for r in data["records"]:
-                if "项目" in r["content"] and ("qin" in r["content"] or "zlh" in r["content"]):
-                    items.append({"kind":"semantic", "content":r["content"], "scope":"project", "scope_value":None,
-                        "key":"project.user", "sources":[{"message_id":r["id"], "excerpt":r["content"]}]})
-        else:
-            items = [{"index":i, "action":"REPLACE" if data["existing"] else "ADD",
-                "target_id":data["existing"][0]["id"] if data["existing"] else None,
-                "target_revision":data["existing"][0]["revision"] if data["existing"] else None}
-                for i,_ in enumerate(data["candidates"])]
-        return LLMResponse(content=json.dumps(items))
-    def chat(self, messages, **kwargs):
-        self.requests.append(messages)
-        return LLMResponse(content="测试回答")
-
-def test_qin_correction_then_new_agent_injects_zlh(tmp_path):
-    store = StateStore(tmp_path / "state.sqlite3")
-    first = Agent(Model(), tools=[], state_store=store)
-    first.chat("记住项目的用户是qin")
-    first.chat("更正一下，项目用户变为zlh")
-    memories = store.list_memories(first.project_id)
-    assert [(m.content,m.status) for m in memories if m.status == "active"] == [("更正一下，项目用户变为zlh","active")]
-    assert any(m.status == "superseded" for m in memories)
-    assert "生效" in first._memory_feedback
-    second = Agent(Model(), tools=[], state_store=store)
-    second.chat("项目的用户是谁")
-    injected = second.memory.recall_status.get("injected", [])
-    assert injected
-    assert any("zlh" in m.get("content", "") for m in second.llm.requests[-1] if m["role"] == "user")
-    assert all("qin" not in (m.get("content") or "") for m in second.messages)
-
-def test_restart_replays_pending_corrections_in_order(tmp_path):
-    store = StateStore(tmp_path / "state.sqlite3")
-    agent = Agent(Model(), tools=[], state_store=store)
-    state = SessionState("old", agent.project_id, "fake", snapshot_sequence=2)
-    records = [MessageRecord.create({"role":"user","content":text},"old",str(i),i,32768)
-        for i,text in enumerate(["记住项目的用户是qin","更正一下，项目用户变为zlh"],1)]
-    records[1].created_at = records[0].created_at
-    store.save_session(state,records)
-    agent.chat("项目的用户是谁")
-    assert store.extraction_progress(agent.project_id,"old")[0] == 2
-    active = [m for m in store.list_memories(agent.project_id) if m.status == "active"]
-    assert len(active)==1 and "zlh" in active[0].content
-    assert agent.memory.recall_status["injected"] == [active[0].id]
-
-def test_failure_feedback_and_retry_backoff(tmp_path):
-    store = StateStore(tmp_path / "state.sqlite3")
-    class Broken(Model):
-        def extract_memory(self,messages):
-            raise TimeoutError("offline")
-    agent=Agent(Broken(),tools=[],state_store=store)
-    agent.chat("记住项目的用户是qin")
-    assert not store.list_memories(agent.project_id)
-    assert "未完成" in agent._memory_feedback
-    assert not agent.llm.requests  # 失败后不再让主模型用工具冒充保存成功
-    fresh=MemoryService(store,Model())
-    fresh.recover_pending(agent.project_id,"new")
-    assert not store.list_memories(agent.project_id)  # 冷却期间不密集重试
+from recallforge.permissions import Permission
+from recallforge.state_store import StateStore
+from tests.test_memory_extraction import Extractor, setup, response, proposal, decision
 
 
 def test_production_extraction_disables_dashscope_thinking(monkeypatch):
@@ -91,61 +29,142 @@ def test_production_extraction_disables_dashscope_thinking(monkeypatch):
     params = client.with_options.return_value.chat.completions.create.call_args.kwargs
     assert params["timeout"] == 60
     assert params["extra_body"] == {"enable_thinking": False}
-    assert not llm.extra  # 不修改普通聊天的请求设置
+    assert not llm.extra
 
 
-def test_model_session_id_cannot_redirect_project_fact(tmp_path):
-    class WrongScope(Model):
-        def extract_memory(self, messages):
-            response = super().extract_memory(messages)
-            data = json.loads(messages[1]["content"])
-            if "records" in data:
-                items = json.loads(response.content)
-                for item in items:
-                    item.update(scope="session", scope_value="invented-other-session")
-                response.content = json.dumps(items)
-            return response
-        def chat(self, *args, **kwargs):
-            raise AssertionError("纯记忆声明不得进入通用模型和工具循环")
+class ToolModel(ScriptedLLM):
+    def __init__(self, replies, extraction=()):
+        super().__init__(replies)
+        self.extractor = Extractor(extraction)
+        self.requests = []
+
+    def chat(self, messages, **kwargs):
+        self.requests.append(copy.deepcopy(messages))
+        return super().chat(messages, **kwargs)
+
+    def extract_memory(self, messages):
+        return self.extractor.extract_memory(messages)
+
+
+def call(name, arguments=None, identity="call"):
+    return LLMResponse(tool_calls=[ToolCall(identity, name, arguments or {})])
+
+
+def test_tool_update_then_restart_search(tmp_path):
     store = StateStore(tmp_path / "state.sqlite3")
-    agent = Agent(WrongScope(), tools=[], state_store=store)
-    agent.chat("记住项目的用户是qin")
-    agent.chat("更正一下，项目用户变为zlh")
-    active = [m for m in store.list_memories(agent.project_id) if m.status == "active"]
-    assert len(active) == 1
-    assert active[0].scope == "project" and active[0].scope_value is None
-    assert active[0].content == "更正一下，项目用户变为zlh"
-    assert active[0].sources[0].excerpt == active[0].content
-    restarted = Agent(Model(), tools=[], state_store=store)
-    restarted.chat("项目的用户是谁")
-    assert restarted.memory.recall_status["injected"] == [active[0].id]
+    def extract(data):
+        return response([{"kind": "semantic", "content": "使用 venv", "subject": "project",
+            "attribute": "environment_manager", "cardinality": "single", "assertion": "asserted",
+            "scope": "project", "scope_value": None, "sources": [{"message_id": data["records"][0]["id"]}]}])
+    model = ToolModel([call("memory_update"), LLMResponse(content="已保存")],
+                      [extract, {"items": [decision()]}])
+    first = Agent(model, tools=[], state_store=store, permission=Permission(allow_all=True))
+    assert first.chat("项目使用 venv，请记住") == "已保存"
+    result = json.loads(next(m["content"] for m in first.messages if m["role"] == "tool"))
+    assert result["status"] == "committed"
+    second = Agent(ToolModel([call("memory_search", {"query": "venv"}), LLMResponse(content="使用 venv")]),
+                   tools=[], state_store=store)
+    assert second.chat("项目环境是什么？") == "使用 venv"
+    found = json.loads(next(m["content"] for m in second.messages if m["role"] == "tool"))
+    assert found["memories"][0]["content"] == "使用 venv"
+    assert "使用 venv" not in second.llm.requests[0][0]["content"]
 
 
-def test_memory_route_preserves_mixed_tasks():
-    from recallforge.memory.extraction import memory_only
-    assert memory_only("记住项目用户是qin")
-    assert not memory_only("记住项目用户是qin，同时修改配置文件")
-    assert not memory_only("请记住这个示例，例如用户是qin")
-    assert not memory_only("更正一下，这个函数需要修复")
-
-
-def test_temporary_scope_is_bound_by_program(tmp_path):
-    class SessionModel(Model):
+def test_model_failure_is_not_qdrant_failure_and_backoff_survives_restart(tmp_path):
+    store, records = setup(tmp_path)
+    class Broken:
+        calls = 0
         def extract_memory(self, messages):
-            response = super().extract_memory(messages)
-            if "records" in json.loads(messages[1]["content"]):
-                items = json.loads(response.content)
-                for item in items:
-                    item.update(scope="session", scope_value=None)
-                response.content = json.dumps(items)
-            return response
-    store = StateStore(tmp_path / "state.sqlite3")
-    agent = Agent(SessionModel(), tools=[], state_store=store)
-    tokens = []
-    reply = agent.chat("记住本次项目用户是qin", on_token=tokens.append)
-    memory = store.list_memories(agent.project_id)[0]
-    assert memory.scope == "session" and memory.scope_value == agent.session_id
-    assert "生效" in reply and "".join(tokens) == reply
-    restarted = Agent(Model(), tools=[], state_store=store)
-    restarted.chat("项目的用户是谁")
-    assert not restarted.memory.recall_status["injected"]
+            self.calls += 1
+            raise ConnectionError("secret-key private-endpoint")
+    model = Broken()
+    result = MemoryService(store, model).update("p", "s", 1)
+    assert result["status"] == "failed"
+    assert result["error"] == {"stage": "model_api", "code": "ConnectionError", "attempted": True}
+    fresh = MemoryService(store, model)
+    deferred = fresh.update("p", "s", 1)
+    assert deferred["error"]["stage"] == "backoff" and not deferred["error"]["attempted"]
+    assert deferred["retry_after_seconds"] > 0 and model.calls == 1
+    assert "secret-key" not in json.dumps(result) + str(store.extraction_failure("p", "s"))
+    assert not store.list_memories("p")
+
+
+def test_failed_memory_tool_does_not_block_normal_answer(tmp_path):
+    model = ToolModel([call("memory_update"), LLMResponse(content="保存失败，继续回答")])
+    agent = Agent(model, tools=[], state_store=StateStore(tmp_path / "state.sqlite3"),
+                  permission=Permission(allow_all=True))
+    assert agent.chat("记住约定并回答问题") == "保存失败，继续回答"
+    assert len(model.requests) == 2
+    assert not agent.state_store.list_memories(agent.project_id)
+
+
+def test_no_keyword_trigger_or_forced_recall(tmp_path, monkeypatch):
+    model = ToolModel([LLMResponse(content="收到")])
+    agent = Agent(model, tools=[], state_store=StateStore(tmp_path / "state.sqlite3"))
+    def unexpected(*args, **kwargs):
+        pytest.fail("未调用工具的单轮对话不应强制提取或检索")
+    monkeypatch.setattr(agent.memory.retriever, "recall", unexpected)
+    monkeypatch.setattr(model, "extract_memory", unexpected)
+    assert agent.chat("我喜欢吃鱼，也喜欢运动") == "收到"
+    assert [m["role"] for m in agent.messages] == ["user", "assistant"]
+
+
+def test_denied_update_is_not_replayed_by_automatic_extraction(tmp_path, monkeypatch):
+    model = ToolModel([call("memory_update"), LLMResponse(content="没有保存")])
+    permission = Permission()
+    monkeypatch.setattr(permission, "check", lambda *args, **kwargs: "用户拒绝写入")
+    agent = Agent(model, tools=[], state_store=StateStore(tmp_path / "state.sqlite3"), permission=permission)
+    agent.chat("请保存这条约定")
+    agent.flush_memory()
+    assert model.extractor.calls == 0
+    assert not agent.state_store.list_memories(agent.project_id)
+
+
+def test_reset_rebinds_tools_and_subagent_cannot_write(tmp_path):
+    from recallforge.tools.agent import AgentTool
+    tool = AgentTool()
+    agent = Agent(ToolModel([]), tools=[tool], state_store=StateStore(tmp_path / "state.sqlite3"))
+    old = agent._tool_by_name["memory_update"]
+    agent.reset()
+    current = agent._tool_by_name["memory_update"]
+    assert current is not old and current.session == agent.session_id
+    assert current.session != old.session
+    child = tool._new_subagent()
+    assert "memory_search" in child._tool_by_name and "memory_update" not in child._tool_by_name
+    assert child._tool_by_name["memory_search"].session == child.session_id
+
+
+
+def test_memory_tools_in_one_batch_execute_sequentially(tmp_path, monkeypatch):
+    import threading
+    from recallforge.tools.memory import MemoryUpdateTool, MemorySearchTool
+    events = []
+    def update(self, pending_id=None):
+        events.append(("update", threading.get_ident(), self.sequence))
+        return json.dumps({"status": "unchanged", "operations": []})
+    def search(self, **kwargs):
+        events.append(("search", threading.get_ident(), None))
+        assert events[0][0] == "update"
+        return json.dumps({"memories": [], "status": {}})
+    monkeypatch.setattr(MemoryUpdateTool, "execute", update)
+    monkeypatch.setattr(MemorySearchTool, "execute", search)
+    model = ToolModel([LLMResponse(tool_calls=[ToolCall("u", "memory_update", {}),
+                       ToolCall("s", "memory_search", {"query": "约定"})]), LLMResponse(content="完成")])
+    agent = Agent(model, tools=[], state_store=StateStore(tmp_path / "state.sqlite3"),
+                  permission=Permission(allow_all=True))
+    agent.chat("保存并检查约定")
+    assert [event[0] for event in events] == ["update", "search"]
+    assert all(event[1] == threading.get_ident() for event in events)
+    assert events[0][2] == 1
+    assert [m["tool_call_id"] for m in agent.messages if m["role"] == "tool"] == ["u", "s"]
+
+
+def test_plan_mode_denies_memory_update(tmp_path):
+    model = ToolModel([call("memory_update"), LLMResponse(content="只做计划")])
+    agent = Agent(model, tools=[], state_store=StateStore(tmp_path / "state.sqlite3"),
+                  permission=Permission(allow_all=True))
+    agent.plan_mode = True
+    assert agent.chat("记住新的约定") == "只做计划"
+    assert model.extractor.calls == 0
+    assert not agent.state_store.list_memories(agent.project_id)
+    assert "Plan mode" in next(m["content"] for m in agent.messages if m["role"] == "tool")
