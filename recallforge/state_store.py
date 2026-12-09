@@ -9,7 +9,6 @@ from pathlib import Path
 from uuid import uuid4
 
 from .memory.models import Memory, now
-from .memory.diagnostics import measured
 from .messages import MessageRecord, encoded
 from .retention import RetentionPolicy
 from .session import SessionState
@@ -150,7 +149,6 @@ class StateStore(IndexStore, PendingStore):
         if self._used(connection) > self.policy.total_bytes * .8 or self.disk_bytes() > self.policy.total_bytes:
             raise StorageFullError("本地状态存储预算不足，受保护数据未删除；本次内容尚未持久化")
 
-    @measured("session_save")
     def save_session(self, state: SessionState, records: list[MessageRecord] = ()):
         state = copy.deepcopy(state)
         state.working_messages, limited = self.policy.snapshot(state.working_messages)
@@ -383,7 +381,6 @@ class StateStore(IndexStore, PendingStore):
                                       (project, sid)).fetchall()
         return max((r[1] for r in rows if r[0] == "cursor"), default=0), {r[0] for r in rows}
 
-    @measured("commit")
     def commit_extraction(self, project, sid, batch, sequence, expected_cursor, changes, note=None, pending=None):
         """记忆变更、操作记录与进度一起提交；过时批次整体回滚。"""
         with self._connection() as connection, connection:

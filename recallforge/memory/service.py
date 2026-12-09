@@ -13,7 +13,6 @@ from .extraction import extract, ExtractionPlan
 from .result import MemoryResult
 from .errors import MemoryValidationError, MemoryModelError
 from .commands import execute_command
-from .diagnostics import Diagnostics, recorded, measured, count, failure
 from .indexing import IndexSynchronizer
 from .retrieval import MemoryRetriever, RecallResult, applicable, normalize_paths
 from ..context import estimate_tokens
@@ -26,12 +25,10 @@ class MemoryService:
     def __init__(self, store, llm):
         self.store, self.llm = store, llm
         self.last_error = None
-        self.diagnostics = Diagnostics(store.path)
         self.index = IndexSynchronizer(store)
         self.retriever = MemoryRetriever(store)
         self.clear_recall()
 
-    @measured("recovery")
     def recover_pending(self, project, current_sid, limit=4):
         """按消息顺序补处理可运行的旧会话，不再按自然语言关键词跳选。"""
         if not self.store.path.exists():
@@ -51,8 +48,7 @@ class MemoryService:
         """向模型暴露存在性，不把历史正文提升为系统指令；故障不等于没有记忆。"""
         try:
             return "available" if self.store.has_active_memories(project, sid) else "empty"
-        except Exception as exc:
-            failure(exc)
+        except Exception:
             return "unknown"
 
     def clear_recall(self):
@@ -61,7 +57,6 @@ class MemoryService:
         self._recall_scope = None
         self.recall_status = {"state": "not_requested"}
 
-    @recorded("recall")
     def recall(self, project, session_id, query, *, paths=(), top_k=5):
         """统一召回入口；不写入对话记录，也不触发索引或记忆提取。"""
         self.clear_recall()
@@ -70,7 +65,6 @@ class MemoryService:
         try:
             self.last_recall = self.retriever.recall(project, session_id, query, paths=paths, top_k=top_k)
         except Exception as exc:
-            failure(exc)
             # 本地损坏、满盘等故障同样不能中断主对话；不显示可能含敏感信息的异常正文。
             self.last_recall = RecallResult(degraded=True, reason="记忆召回失败：" + type(exc).__name__)
         self.recall_status = {"state": "recalled",
@@ -79,7 +73,6 @@ class MemoryService:
                               "reason": self.last_recall.reason,
                               "partial": self.last_recall.partial,
                               "elapsed_ms": round((time.monotonic() - started) * 1000)}
-        count("matched", len(self.last_recall.hits))
         return self.last_recall
 
     def search(self, project, sid, query, *, paths=(), top_k=5):
@@ -151,8 +144,8 @@ class MemoryService:
                 if estimate_tokens([candidate]) > max(0, min(budget, 1500)):
                     break
                 message = candidate
-        except Exception as exc:
-            failure(exc)
+        except Exception:
+            pass
         return message
 
     def _resolve_pending(self, project, sid, sequence, pending_id):
@@ -216,7 +209,6 @@ class MemoryService:
         text = json.dumps(entries, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
         return {"role": "user", "content": MEMORY_CONTEXT_PREFIX + text}
 
-    @measured("inject")
     def _prepare_recall(self, project, session_id, budget):
         """发送前回查事实并按排名装入整条记忆；不重复 Embedding，也不依赖索引重建进度。"""
         if self._recall_scope is None or self._recall_scope[:2] != (project, session_id) or self.last_recall is None:
@@ -255,7 +247,6 @@ class MemoryService:
                 selected.append(memory.id)
                 message = candidate
         except Exception as exc:
-            failure(exc)
             self.recall_status["degraded"] = True
             self.recall_status["validation_error"] = "记忆复核失败：" + type(exc).__name__
             return []
@@ -263,12 +254,8 @@ class MemoryService:
                                   invalidated=removed,
                                   budget_skipped=skipped,
                                   tokens=estimate_tokens([message]) if message else 0)
-        count("injected", len(selected))
-        count("invalidated", len(removed))
-        count("budget_skipped", len(skipped))
         return entries
 
-    @recorded("process")
     def process(self, project, sid, *, immediate=None, force=False, retry=False, pending_id=None):
         """返回本次操作的结果，成功状态仅由事务提交后的审计结果生成。"""
         try:
@@ -284,7 +271,6 @@ class MemoryService:
             return result or MemoryResult()
         except Exception as exc:
             from ..state_store import StorageFullError
-            failure(exc)
             if isinstance(exc, MemoryModelError):
                 stage, code, reason = "model_api", exc.code, "记忆提取模型调用失败，未完成本批记忆提交"
             elif isinstance(exc, (sqlite3.Error, OSError, StorageFullError)):
@@ -423,7 +409,6 @@ class MemoryService:
                                      record.sequence, cursor, [],
                                      note="长记录全部分片处理完成")
 
-    @recorded("command")
     def command(self, project, sid, command):
-        """保留界面共用入口与诊断，命令分发独立维护。"""
+        """保留界面共用入口，命令分发独立维护。"""
         return execute_command(self, project, sid, command)

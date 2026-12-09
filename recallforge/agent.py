@@ -21,7 +21,6 @@ from .llm import LLM
 from .session import SessionState, _new_session_id, get_state_store, save_state
 from .memory.models import now
 from .memory.service import MemoryService
-from .memory.diagnostics import span, measured
 from .memory.access import deny_tool
 from .messages import MessageRecord, repair_pending
 from .state_store import StorageFullError
@@ -220,26 +219,24 @@ class Agent:
             self._storage_failed(exc)
 
     def chat(self, user_input: str, on_token=None, on_tool=None, on_reasoning=None) -> str:
-        with self.memory.diagnostics.trace(self.project_id, self.session_id, "chat"):
-            with span("chat"):
-                self.memory.clear_recall()
-                self._turn_id = "turn_" + uuid4().hex
-                self.turn_status = "running"
-                try:
-                    result = self._chat(user_input, on_token, on_tool, on_reasoning)
-                    if self.turn_status == "running":
-                        self.turn_status = "finished"
-                    return result
-                except KeyboardInterrupt:
-                    self.turn_status = "interrupted"
-                    raise
-                except Exception:
-                    self.turn_status = "failed"
-                    self._repair_history()
-                    raise
-                finally:
-                    if self.save() and not self.plan_mode and self.parent_session_id is None:
-                        self.memory.process(self.project_id, self.session_id)
+        self.memory.clear_recall()
+        self._turn_id = "turn_" + uuid4().hex
+        self.turn_status = "running"
+        try:
+            result = self._chat(user_input, on_token, on_tool, on_reasoning)
+            if self.turn_status == "running":
+                self.turn_status = "finished"
+            return result
+        except KeyboardInterrupt:
+            self.turn_status = "interrupted"
+            raise
+        except Exception:
+            self.turn_status = "failed"
+            self._repair_history()
+            raise
+        finally:
+            if self.save() and not self.plan_mode and self.parent_session_id is None:
+                self.memory.process(self.project_id, self.session_id)
 
     def _chat(self, user_input: str, on_token=None, on_tool=None, on_reasoning=None) -> str:
         """Process one user message. May involve multiple LLM/tool rounds."""
@@ -253,13 +250,12 @@ class Agent:
         self._bind_memory_tools(self._sequence)
 
         for _ in range(self.max_rounds):
-            with span("answer"):
-                resp = self.llm.chat(
-                    messages=self._full_messages(),
-                    tools=self._tool_schemas(),
-                    on_token=on_token,
-                    on_reasoning=on_reasoning,
-                )
+            resp = self.llm.chat(
+                messages=self._full_messages(),
+                tools=self._tool_schemas(),
+                on_token=on_token,
+                on_reasoning=on_reasoning,
+            )
 
             # no tool calls -> LLM is done, return text
             if not resp.tool_calls:
@@ -348,7 +344,6 @@ class Agent:
             return None
         return self.permission.check(tc.name, tc.arguments)
 
-    @measured("tools")
     def _exec_tool(self, tc) -> str:
         """Execute a single tool call, returning the result string."""
         denial = self._tool_denial(tc)
@@ -369,7 +364,6 @@ class Agent:
         except Exception as e:  # noqa: BLE001
             return f"Error executing {tc.name}: {e}"
 
-    @measured("tools")
     def _exec_tools_parallel(self, tool_calls, on_tool=None) -> list[str]:
         """Run multiple tool calls concurrently using threads.
 

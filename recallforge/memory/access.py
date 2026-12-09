@@ -13,8 +13,7 @@ def deny_tool(tools, name, arguments, store_path, private_dir):
     cwd = Path(get_tracked_cwd() or Path.cwd()).resolve()
     roots = {Path(private_dir).resolve()}
     state = Path(store_path).resolve()
-    databases = {state, state.with_name(state.stem + ".diagnostics.sqlite3")}
-    files = {Path(str(db) + suffix) for db in databases for suffix in ("", "-wal", "-shm", "-journal")}
+    files = {Path(str(state) + suffix) for suffix in ("", "-wal", "-shm", "-journal")}
     def protected(path):
         # 自定义数据库可以与源码同目录，不能把父目录的普通文件全部封禁。
         return path in files or any(path == root or root in path.parents for root in roots)

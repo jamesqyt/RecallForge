@@ -253,7 +253,6 @@ flowchart LR
 | 手动审核或撤销 | `/memory confirm ID` · `/memory reject ID` · `/memory invalidate ID` |
 | 查看提取进度、重试 | `/memory status` · `/memory retry` |
 | 查看最近召回 | `/memory recall-status` |
-| 查看或清空诊断 | `/memory diagnostics` · `/memory diagnostics 10` · `/memory diagnostics clear` |
 | 查看与维护索引 | `/memory index-status` · `/memory index-sync` · `/memory reindex` |
 | 查看存储与扩展 | `/storage` · `/storage clean` · `/mcp` |
 | 正常退出 | `quit` |
@@ -267,12 +266,11 @@ flowchart LR
 | :--- | :--- | :--- |
 | 保存后未能召回 | `list`、`show`、`recall-status` | 区分未保存、未调用搜索和没有相关结果 |
 | 返回待确认 | `pending` | 继续回答问题或取消请求，不能宣称已保存 |
-| 保存请求失败 | `status`、`diagnostics` | `model_api`、`local_storage`、`validation` 对应不同阶段 |
+| 保存请求失败 | `status` | `model_api`、`local_storage`、`validation` 对应不同阶段 |
 | 提示等待重试 | 返回的 `retry_after_seconds` | 不要立即反复调用；需要时用 `retry` 手动处理 |
 | 本地保存但索引未同步 | `index-status`、`index-sync` | SQLite 提交成功不因远程同步失败而撤销 |
-| 一轮等待较久 | `diagnostics` | 区分模型提取、复核、索引和主回答耗时 |
 
-诊断记录阶段、计数和耗时，不记录原始对话、服务地址或密钥；阶段耗时有嵌套，不能简单相加。模型回复不能代替工具提交结果，也不能凭一次模型 API 失败判断 Qdrant 宕机。
+模型回复不能代替工具提交结果，也不能凭一次模型 API 失败判断 Qdrant 宕机。
 
 </details>
 
@@ -282,7 +280,6 @@ flowchart LR
 默认使用 `<项目根目录>/.recallforge-data/`：
 
 - `state.sqlite3`：消息、快照、记忆、审计、待确认请求与索引管理记录。
-- `state.diagnostics.sqlite3`：独立诊断记录，最多 32 条，诊断数据库主文件上限约 384 KiB。
 - 同目录还可能包含输入历史、权限记录、检查点和同步锁。
 
 可以显式指定目录：
@@ -331,7 +328,6 @@ recallforge/
 │   ├── indexing.py           上传、删除与失败重试
 │   ├── retrieval.py          混合检索与 Top-K
 │   ├── commands.py           /memory 管理命令
-│   ├── diagnostics.py        有界运行诊断
 │   └── access.py / errors.py / result.py
 │                             工具访问边界、错误与结果协议
 ├── tools/memory.py           memory_search / memory_update
@@ -351,7 +347,7 @@ evaluation/                  独立记忆问答评估
 
 ## 🧪 测试与验证
 
-**2026-12-06 本地完整测试：622 passed · 5 skipped · 13 subtests passed。** 这是本地运行快照，不代表实时 CI 状态。
+**2026-12-06 本地完整测试：612 passed · 5 skipped · 13 subtests passed。** 这是本地运行快照，不代表实时 CI 状态。
 
 ```powershell
 python -B -m pytest tests/ -q
@@ -365,7 +361,6 @@ python -B -m pytest tests/ -q
 | 工具调用、权限与重启召回 | [`test_memory_restart_fix.py`](tests/test_memory_restart_fix.py) · [`test_memory_tools.py`](tests/test_memory_tools.py) |
 | 澄清、取消、过期与并发回滚 | [`test_memory_pending.py`](tests/test_memory_pending.py) |
 | 索引恢复、混合召回与预算 | [`test_memory_indexing.py`](tests/test_memory_indexing.py) · [`test_memory_retrieval.py`](tests/test_memory_retrieval.py) · [`test_memory_injection.py`](tests/test_memory_injection.py) |
-| 诊断脱敏、隔离与容量 | [`test_memory_diagnostics.py`](tests/test_memory_diagnostics.py) |
 
 <details>
 <summary><strong>展开：演示与真实服务验证</strong></summary>
@@ -424,7 +419,7 @@ Remove-Item Env:RECALLFORGE_MEMORY_LIVE
 
 本项目基于 [CoreCoder](https://github.com/he-yufeng/CoreCoder) 二次开发，沿用基础 Agent 循环、模型与工具接口、权限、子 Agent 和 MCP 等能力。
 
-二次开发重点是 **SQLite 会话治理、工具驱动的长期记忆、证据与生命周期维护、Qdrant 索引同步、混合检索、故障诊断与回归测试**，并扩展联网搜索能力。
+二次开发重点是 **SQLite 会话治理、工具驱动的长期记忆、证据与生命周期维护、Qdrant 索引同步、混合检索、故障恢复与回归测试**，并扩展联网搜索能力。
 
 采用 [MIT License](LICENSE)，保留上游版权声明。
 

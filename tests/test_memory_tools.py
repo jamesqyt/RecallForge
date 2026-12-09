@@ -86,14 +86,12 @@ def test_availability_is_local_and_failure_is_unknown(tmp_path):
 
 
 @pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
-@pytest.mark.parametrize("diagnostic", [False, True])
-def test_internal_database_and_sidecars_are_protected(tmp_path, suffix, diagnostic):
+def test_internal_database_and_sidecars_are_protected(tmp_path, suffix):
     from recallforge.memory.access import deny_tool
     from tests.conftest import get_tool
     state = tmp_path / "state.sqlite3"
-    name = "state.diagnostics.sqlite3" if diagnostic else state.name
     tools = [get_tool("read_file")]
-    assert deny_tool(tools, "read_file", {"file_path": str(tmp_path / (name + suffix))},
+    assert deny_tool(tools, "read_file", {"file_path": str(tmp_path / (state.name + suffix))},
                      state, tmp_path / ".recallforge-data")
     assert deny_tool(tools, "read_file", {"file_path": str(tmp_path / "source.py")},
                      state, tmp_path / ".recallforge-data") is None

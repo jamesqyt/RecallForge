@@ -18,7 +18,6 @@ from openai import APIConnectionError, APIError, APITimeoutError, BadRequestErro
 
 from .config import project_env
 from .storage import data_dir
-from .memory.diagnostics import measured, count
 
 
 @dataclass
@@ -154,7 +153,6 @@ class LLM:
             + self.total_completion_tokens * output_rate / 1_000_000
         )
 
-    @measured("memory_api")
     def extract_memory(self, messages: list[dict]) -> LLMResponse:
         """提取使用独立的有界请求，不携带工具和聊天回调，费用计入同一账本。"""
         timeout = float(project_env("MEMORY_TIMEOUT", "60"))
@@ -183,7 +181,6 @@ class LLM:
             client = self.client.with_options(max_retries=0)
             for attempt in range(3):
                 try:
-                    count("memory_requests")
                     response = client.chat.completions.create(**params)
                     break
                 except BadRequestError as exc:
@@ -193,9 +190,7 @@ class LLM:
                         params.pop("response_format")
                     elif not _adapt_rejected_param(params, exc):
                         raise
-                    count("parameter_retries")
         else:
-            count("memory_requests")
             response = self._call_with_retry(params, max_retries=1)
         usage = response.usage
         prompt = getattr(usage, "prompt_tokens", 0) or 0

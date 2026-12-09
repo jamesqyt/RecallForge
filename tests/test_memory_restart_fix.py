@@ -68,6 +68,8 @@ def test_tool_update_then_restart_search(tmp_path):
     found = json.loads(next(m["content"] for m in second.messages if m["role"] == "tool"))
     assert found["memories"][0]["content"] == "使用 venv"
     assert "使用 venv" not in second.llm.requests[0][0]["content"]
+    # 写入与重启查询不应再生成独立诊断数据库。
+    assert not list(tmp_path.glob("*.diagnostics.sqlite3*"))
 
 
 def test_model_failure_is_not_qdrant_failure_and_backoff_survives_restart(tmp_path):

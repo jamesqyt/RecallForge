@@ -5,14 +5,6 @@ import json
 def execute_command(service, project, sid, command):
     parts = command.split()
     action = parts[0] if parts else "status"
-    if action == "diagnostics":
-        if parts == ["diagnostics", "clear"]:
-            result = service.diagnostics.clear(project)
-        elif len(parts) <= 2:
-            result = service.diagnostics.read(project, int(parts[1]) if len(parts) == 2 else 5)
-        else:
-            raise ValueError("用法：/memory diagnostics [1-32|clear]")
-        return json.dumps(result, ensure_ascii=False, indent=2)
     if action == "pending":
         return json.dumps([service._pending_view(p) for p in service.store.pending_requests(project, sid)],
                           ensure_ascii=False, indent=2)
@@ -46,4 +38,4 @@ def execute_command(service, project, sid, command):
         memory = service.store.review_memory(project, parts[1], action)
         service.index.sync(project)
         return json.dumps(memory.to_dict(), ensure_ascii=False, indent=2)
-    raise ValueError("用法：/memory diagnostics [1-32|clear]|pending|recall-status|index-status|index-sync|reindex|status|retry|history|list|show ID|confirm ID|reject ID|invalidate ID")
+    raise ValueError("用法：/memory pending|recall-status|index-status|index-sync|reindex|status|retry|history|list|show ID|confirm ID|reject ID|invalidate ID")

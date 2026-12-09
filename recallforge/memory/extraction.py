@@ -6,7 +6,6 @@ from .models import Memory, MemorySource, require_text
 from .errors import MemoryValidationError, MemoryModelError
 from .prompts import EXTRACT_INSTRUCTIONS, REVIEW_INSTRUCTIONS
 from ..messages import clip
-from .diagnostics import span, count, failure, recovered
 
 
 @dataclass
@@ -19,15 +18,6 @@ class ExtractionPlan:
 
 
 def ask(llm, instruction, data, *, intent=False, clarification=False):
-    with span("extract" if intent else "decide"):
-        return _ask(llm, 
-                    instruction, 
-                    data, 
-                    intent=intent, 
-                    clarification=clarification)
-
-
-def _ask(llm, instruction, data, *, intent=False, clarification=False):
     payload = json.dumps(data, ensure_ascii=False)
     if len(payload.encode("utf-8")) > 65536:
         raise ValueError("提取材料超过预算")
@@ -56,13 +46,10 @@ def _ask(llm, instruction, data, *, intent=False, clarification=False):
             items = result["items"]
             if not isinstance(items, list) or len(items) > 8 or any(not isinstance(x, dict) for x in items):
                 raise ValueError("提取结果必须是至多 8 项的对象数组")
-            recovered()
             return result if intent else items
-        except (ValueError, TypeError) as exc:
-            failure(exc)
+        except (ValueError, TypeError):
             if attempt:
                 raise MemoryValidationError("invalid_response", "模型未返回合法的结构化记忆结果") from None
-            count("format_retries")
             # 仅修复格式一次，不从推理文本中猜测 JSON，也不放宽事实校验。
             messages[0]["content"] += " 上次输出格式无效；请直接给出合法 JSON 正文，不要输出分析。"
 
@@ -79,8 +66,6 @@ def extract(llm, records, existing, project, sid, context=(), pending=None):
         except ValueError as exc:
             if attempt:
                 raise
-            failure(exc)
-            count("validation_retries")
             feedback = str(exc)[:256]
 
 
