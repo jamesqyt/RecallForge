@@ -1,0 +1,9 @@
+**
+!pyproject.toml
+!README.md
+!LICENSE
+!recallforge/**/*.py
+**/__pycache__/
+**/.env*
+**/.recallforge-data/
+**/.git/

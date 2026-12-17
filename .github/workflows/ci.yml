@@ -33,6 +33,21 @@ jobs:
       - name: Compile
         run: python -m compileall -q recallforge tests
 
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: 构建镜像并运行免密钥演示
+        run: docker compose run --rm --build -T recallforge --demo
+      - name: 验证重建容器后会话和向量仍可用
+        run: |
+          docker compose run --rm -T --entrypoint python recallforge - write < tests/check_compose.py
+          docker compose down
+          docker compose run --rm -T --entrypoint python recallforge - read < tests/check_compose.py
+      - name: 清理 CI 临时卷
+        if: always()
+        run: docker compose down -v
+
   package:
     runs-on: ubuntu-latest
     steps:

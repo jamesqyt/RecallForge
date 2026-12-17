@@ -42,7 +42,49 @@
 
 ## ⚡ 快速开始
 
-### 01 · 安装
+### 🐳 Docker Compose 一键启动
+
+安装 Docker Desktop 或 Docker Engine 和 Compose **2.24+**，切换到 Linux 容器。在克隆的仓库根目录运行以下命令，无需本机 Python、Conda 或单独安装 Qdrant。
+
+```bash
+docker compose run --rm --build recallforge --demo
+```
+
+首次构建需要联网下载镜像和依赖。Compose 会启动 Qdrant，等待健康检查通过，再运行 RecallForge。演示使用脚本模型在容器临时目录写入代码并运行 pytest，无需 API Key。演示结束后临时容器自动删除。
+
+**开始真实对话**
+
+1. 首次使用时将 `.env.example` 复制为 `.env`，已有配置请保留。填写下方的聊天 API 地址、密钥和模型名。需要向量检索时再填写三项 `EMBED_*` 配置，未使用的占位值请清空。
+2. 默认工作区为仓库的 `examples/`。要处理自己的项目，请在 `.env` 中同时设置独立的 Compose 项目名和已有目录。例如在 Windows 上可使用以下两行。
+
+```dotenv
+COMPOSE_PROJECT_NAME=rf-hello-agents
+RECALLFORGE_WORKSPACE=E:/hello-agents
+```
+
+3. 启动交互终端，看到 `You >>>` 后即可输入任务。使用 `quit` 退出。
+
+```bash
+docker compose run --rm --build recallforge
+```
+
+工作区以**可读写**方式挂载，修改会同步到宿主机。请只挂载可信项目，并为每个目录固定使用不同的 `COMPOSE_PROJECT_NAME`。项目名决定容器内路径和数据卷，切换目录时复用同一个名字会混用记忆。Linux 上运行用户为 UID 1000，需要有目标目录的写入权限。
+
+| 常用操作 | 命令 |
+|---|---|
+| 再次启动，复用已构建镜像 | `docker compose run --rm recallforge` |
+| 查看会话 | `docker compose run --rm recallforge --list-sessions` |
+| 恢复会话 | `docker compose run --rm recallforge -r 会话ID` |
+| 查看 Qdrant 健康状态 | `docker compose ps` |
+| 停止当前项目并保留数据卷 | `docker compose down` |
+
+Compose 使用内部地址 `http://qdrant:6333`，覆盖宿主机的 Qdrant 地址、密钥和数据目录，不发布数据库端口。SQLite 会话和向量分别保存在 `agent-data`、`qdrant-data` 命名卷。退出终端后 Qdrant 继续运行，切换项目名前可先执行 `docker compose down`。**加上 `-v` 会删除这些数据卷**。原生运行的记忆不会自动迁入容器。
+
+模型服务仍需自行提供。Docker Desktop 访问宿主机 Ollama 时可将聊天地址设置为 `http://host.docker.internal:11434/v1`，并确保服务允许该连接。
+
+### 本机 Python 安装
+
+#### 01 · 安装
 
 在项目根目录执行：
 
@@ -54,7 +96,7 @@ python -m pip install -e ".[dev]"
 
 需要 **Python 3.10+**。已有虚拟环境可以直接安装；环境名称不必与项目同名。Windows 建议安装 **Git for Windows**，供 Shell 工具使用 Git Bash。
 
-### 02 · 配置服务
+#### 02 · 配置服务
 
 首次配置时复制模板；已有 `.env` 请直接编辑：
 
@@ -111,13 +153,13 @@ RECALLFORGE_MODEL=你的本地模型名称
 
 记忆提取使用聊天模型的连接配置，但发起独立的结构化请求；Embedding 配置独立，不需要 `embed_type`。一次维护可能包含提取、复核与有限重试，因此请求超时并非整轮总耗时上限。
 
-`.env` 从启动目录向父目录查找，不覆盖已有进程环境变量。进入其他项目后，使用该项目可发现的 `.env` 或预先设置的环境变量。程序不会自动启动 Qdrant。
+`.env` 从启动目录向父目录查找，不覆盖已有进程环境变量。进入其他项目后，使用该项目可发现的 `.env` 或预先设置的环境变量。本机直接运行 Python 时需自行启动 Qdrant。
 
 联网搜索默认先尝试 Tavily，失败或没有结果时回退 SerpAPI；搜索摘要与网页抓取是不同工具。
 
 </details>
 
-### 03 · 开始一个任务
+#### 03 · 开始一个任务
 
 ```powershell
 python -m recallforge
